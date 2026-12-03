@@ -124,5 +124,10 @@ public class AuthenticationTest extends BaseApiTest {
     // server rebuilding the record from a sparse payload.
     assertThat(updated.username()).isEqualTo(user.username());
     assertThat(updated.email()).isEqualTo(user.email());
+
+    // Echoing the payload back proves nothing about storage. A second read does.
+    var reread = user.client().currentUser().as(UserResponse.class).user();
+    assertThat(reread.bio()).isEqualTo(bio);
+    assertThat(reread.username()).isEqualTo(user.username());
   }
 }

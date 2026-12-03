@@ -46,6 +46,11 @@ public final class TestData {
     return List.of("qa", "automation");
   }
 
+  /** A tag no other article uses, for asserting on the tag catalogue. */
+  public static String uniqueTag() {
+    return "tag-" + unique();
+  }
+
   /**
    * The slug this API derives from a title.
    *

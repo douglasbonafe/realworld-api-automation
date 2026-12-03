@@ -3,7 +3,7 @@
 # ---------------------------------------------------------------------------
 # Override without touching this file:
 #
-#   mvn test -Drealworld.base-url=http://localhost:8000/api
+#   mvn test -Drealworld.base.url=http://localhost:8000/api
 #   REALWORLD_BASEURL=http://localhost:8000/api mvn test
 #
 # Note the /api suffix. The published OpenAPI document declares

@@ -79,6 +79,18 @@ class AuthenticationTest extends BaseApiTest {
   }
 
   @Test
+  @Tag("contract")
+  @DisplayName("an unknown email returns the same 401 as a wrong password")
+  void rejectsUnknownAccountIdentically() {
+    ApiResponse response =
+        anonymous.login(
+            LoginRequest.of("no-such-account-" + System.nanoTime() + "@example.test", "x"));
+
+    assertThat(response.status()).as(response.describe()).isEqualTo(401);
+    assertThat(response.asError().errors()).containsKey("credentials");
+  }
+
+  @Test
   @Tag("smoke")
   @DisplayName("GET /user without a token returns 401")
   void rejectsAnonymousCurrentUser() {
@@ -92,7 +104,9 @@ class AuthenticationTest extends BaseApiTest {
   @Tag("contract")
   @DisplayName("a malformed token is rejected like no token at all")
   void rejectsGarbageToken() {
-    assertThat(api.as("token_not_a_real_token").currentUser().status()).isEqualTo(401);
+    ApiResponse response = api.as("token_not_a_real_token").currentUser();
+
+    assertThat(response.status()).as(response.describe()).isEqualTo(401);
   }
 
   @Test
@@ -124,5 +138,10 @@ class AuthenticationTest extends BaseApiTest {
     // what it did not mention.
     assertThat(updated.username()).isEqualTo(user.username());
     assertThat(updated.email()).isEqualTo(user.email());
+
+    // Echoing the payload back proves nothing about storage. A second read does.
+    var reread = user.session().currentUser().as(UserResponse.class).user();
+    assertThat(reread.bio()).isEqualTo(bio);
+    assertThat(reread.username()).isEqualTo(user.username());
   }
 }

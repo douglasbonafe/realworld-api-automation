@@ -125,7 +125,7 @@ There is no teardown anywhere in this repository. The target is a shared public 
 
 Uniqueness buys the property teardown is usually chasing: independence from previous runs, from parallel runs, and from strangers hitting the same public instance. The counter covers the one case a timestamp alone does not — two values generated inside the same millisecond.
 
-The cost is accumulating junk on a public sandbox. Against a self-hosted backend you would reset between runs instead, which is one more reason `realworld.base-url` is configuration.
+The cost is accumulating junk on a public sandbox. In CI this does not arise: every job starts a fresh in-memory reference server (`conduit-reference-server`), so each run begins from the same seed data.
 
 ---
 
@@ -156,6 +156,8 @@ Runs are **not** collapsed and accented letters **survive**, so the `[^a-z0-9]+`
 | `contract-gaps` | **excluded** | Asserts the *documented* behaviour against a service that does not implement it. |
 | `multi-user` | **excluded** | Needs two identities alive at once. Impossible on the sandbox. |
 
+"Excluded" applies to the default run, which targets the public sandbox. The `reference` Maven profile, which CI uses against the local reference server, runs all four groups and every test in them is blocking.
+
 The `contract-gaps` group is the part worth defending. Those tests are not skipped for being unreliable — **they are reliable, and they fail.**
 
 Three options exist when an API does not match its documentation:
@@ -164,7 +166,7 @@ Three options exist when an API does not match its documentation:
 2. Assert the *actual* behaviour. The suite now enforces the bug, and the day it is fixed the suite goes red for the wrong reason.
 3. Assert the *documented* behaviour and exclude the test.
 
-Option 3 keeps the gap as executable, reviewable documentation, keeps the everyday build meaningful, and gives CI something concrete to check nightly. A green `contract-gaps` job is the signal to promote a test into the default suite.
+Option 3 keeps the gap as executable, reviewable documentation and keeps the sandbox build meaningful. Against the reference server the same tests must pass, which proves they can pass: an assertion no server could satisfy would be a broken test, not a finding.
 
 Each of those tests carries the observed behaviour in its assertion message, so its failure output is a finding rather than a puzzle.
 
@@ -172,20 +174,18 @@ Each of those tests carries the observed behaviour in its assertion message, so 
 
 ## Why nothing runs in parallel
 
-`<forkCount>1</forkCount>` in the parent, `preserve-order="true"` with no `parallel` attribute in `testng.xml`, `max-parallel: 1` in CI.
+`<forkCount>1</forkCount>` in the parent, and `preserve-order="true"` with no `parallel` attribute in the TestNG suite files.
 
-None of that is caution. `api.realworld.show` keeps one global session — registering a user replaces the current identity for every caller, including other CI jobs hitting the same host. Two tests running concurrently authenticate as each other.
+`api.realworld.show` keeps one global session: registering a user replaces the current identity for every caller. Two tests running concurrently against it authenticate as each other ([finding #1](contract-findings.md#1-the-deployment-keeps-one-global-session)).
 
-Verified: register A, register B, then `GET /user` with A's token returns B. [Finding #1](contract-findings.md#1-the-deployment-keeps-one-global-session).
-
-All three frameworks parallelise happily; the constraint is the target. Against a self-hosted backend, remove the three settings above.
+CI does run the three modules in parallel, but each CI job starts its own reference server, so no two modules share a target. Within a module, tests stay sequential so the same configuration works against the sandbox.
 
 ---
 
 ## What is deliberately absent
 
 - **A shared `common` module.** See the top of this page.
-- **Mocking or stubbing (WireMock, MockServer).** This is contract testing against a real deployment. A mock would test the mock.
+- **Mocking or stubbing (WireMock, MockServer).** A stub replays answers someone wrote to fit the tests. The CI target, `conduit-reference-server`, is instead a small but complete Conduit implementation, and CI checks it against the upstream RealWorld Hurl suite, which this repository did not write, before trusting it as a target.
 - **Consumer-driven contract testing (Pact).** A different discipline with a different goal — verifying a *provider* against *consumer* expectations. Worth adding when there is a consumer to speak for; not what this repository is.
 - **Performance and load testing.** Separate tools (k6, Gatling), separate concerns, and they would muddy a framework comparison.
-- **Retries.** An API test that needs a retry to pass is telling you something, and hiding it is the wrong response. The one genuine flake source here — the shared global session — is solved by removing parallelism, not by retrying.
+- **Retries.** An API test that needs a retry to pass is telling you something, and hiding it is the wrong response. The one genuine flake source, the sandbox's shared global session, is handled by not running tests in parallel against it and by not gating CI on it at all.

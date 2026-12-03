@@ -18,10 +18,6 @@
     validation of the response body.
   </description>
 
-  <properties>
-    <!-- Cleared on the command line to run the excluded groups. -->
-    <test.excluded.groups>contract-gaps,multi-user</test.excluded.groups>
-  </properties>
 
   <dependencies>
     <dependency>
@@ -81,8 +77,8 @@
             <realworld.base.url>${realworld.base.url}</realworld.base.url>
           </systemPropertyVariables>
           <!--
-            Run the excluded groups deliberately with:
-              mvn test -Dtest.excluded.groups= -Dgroups=contract-gaps
+            Inherited from the parent: contract-gaps and multi-user are left
+            out against the public sandbox; -Preference runs every group.
           -->
           <excludedGroups>${test.excluded.groups}</excludedGroups>
         </configuration>

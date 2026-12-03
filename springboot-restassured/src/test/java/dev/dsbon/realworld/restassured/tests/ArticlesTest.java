@@ -7,6 +7,7 @@ import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.lessThanOrEqualTo;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 
 import dev.dsbon.realworld.restassured.support.BaseApiTest;
@@ -117,8 +118,19 @@ class ArticlesTest extends BaseApiTest {
         .then()
         .spec(okJson)
         .body("article.description", equalTo("updated description"))
-        // The untouched field must survive the partial update.
-        .body("article.title", equalTo(title));
+        // The untouched fields must survive the partial update.
+        .body("article.title", equalTo(title))
+        .body("article.body", equalTo("A body"));
+
+    // And the change is stored, not just echoed.
+    given()
+        .spec(authenticated(user.token()))
+        .when()
+        .get("/articles/{slug}", slug)
+        .then()
+        .spec(okJson)
+        .body("article.description", equalTo("updated description"))
+        .body("article.body", equalTo("A body"));
   }
 
   @Test
@@ -161,6 +173,16 @@ class ArticlesTest extends BaseApiTest {
         .body("article.favorited", equalTo(true))
         .body("article.favoritesCount", equalTo(1));
 
+    // The favourite must be stored, not just reflected in the response.
+    given()
+        .spec(authenticated(user.token()))
+        .when()
+        .get("/articles/{slug}", slug)
+        .then()
+        .spec(okJson)
+        .body("article.favorited", equalTo(true))
+        .body("article.favoritesCount", equalTo(1));
+
     given()
         .spec(authenticated(user.token()))
         .when()
@@ -188,6 +210,43 @@ class ArticlesTest extends BaseApiTest {
         // signature capability.
         .body("articles.size()", lessThanOrEqualTo(3))
         .body("articlesCount", greaterThanOrEqualTo(0));
+  }
+
+  @Test
+  @Tag("contract")
+  @DisplayName("limit and offset produce disjoint pages")
+  void paginatesArticles() {
+    // Two articles of our own guarantee the corpus can fill two pages, so the
+    // assertions always run instead of depending on the target's existing data.
+    var user = registerFreshUser();
+    createArticle(user.token(), TestData.articleTitle());
+    createArticle(user.token(), TestData.articleTitle());
+
+    String first =
+        given()
+            .spec(anonymousSpec)
+            .queryParam("limit", 1)
+            .queryParam("offset", 0)
+            .when()
+            .get("/articles")
+            .then()
+            .spec(okJson)
+            .body("articles.size()", equalTo(1))
+            // articlesCount is the total, not the page size.
+            .body("articlesCount", greaterThanOrEqualTo(2))
+            .extract()
+            .path("articles[0].slug");
+
+    given()
+        .spec(anonymousSpec)
+        .queryParam("limit", 1)
+        .queryParam("offset", 1)
+        .when()
+        .get("/articles")
+        .then()
+        .spec(okJson)
+        .body("articles.size()", equalTo(1))
+        .body("articles[0].slug", not(equalTo(first)));
   }
 
   @Test

@@ -11,9 +11,10 @@
 
   <name>RealWorld API Automation</name>
   <description>
-    The same API test suite implemented three times against api.realworld.show:
-    plain java.net.http + TestNG, Spring Boot + JUnit + RestClient, and
-    Spring Boot + REST Assured.
+    The same RealWorld (Conduit) API test suite implemented three times - plain
+    java.net.http + TestNG, Spring Boot + JUnit + RestClient, and Spring Boot +
+    REST Assured - plus a local reference server that gives CI a deterministic
+    target.
   </description>
 
   <!--
@@ -28,6 +29,7 @@
     guaranteed by construction rather than by discipline.
   -->
   <modules>
+    <module>conduit-reference-server</module>
     <module>testng-java-httpclient</module>
     <module>springboot-junit-restclient</module>
     <module>springboot-restassured</module>
@@ -47,14 +49,20 @@
     <surefire.version>3.5.6</surefire.version>
 
     <!--
-      The target under test. Overridable per run:
+      The target under test. The default is the public sandbox, so a plain
+      `mvn test` needs no setup. CI and scripts/run-against-reference.sh use the
+      `reference` profile below instead, which points at the local server.
         mvn test -Drealworld.base.url=http://localhost:8000/api
-
-      Pointing at a self-hosted RealWorld backend is the supported way to run
-      the full suite, including the scenarios the public sandbox cannot support.
-      See docs/contract-findings.md.
     -->
     <realworld.base.url>https://api.realworld.show/api</realworld.base.url>
+    <!--
+      Groups left out of a run. Against the public sandbox, `contract-gaps`
+      (spec behaviour the sandbox breaks) and `multi-user` (needs two live
+      sessions, which the sandbox cannot hold) are excluded. The `reference`
+      profile clears this and runs everything.
+    -->
+    <test.excluded.groups>contract-gaps,multi-user</test.excluded.groups>
+    <testng.suite.file>src/test/resources/testng.xml</testng.suite.file>
   </properties>
 
   <dependencyManagement>
@@ -76,6 +84,22 @@
     </dependencies>
   </dependencyManagement>
 
+  <profiles>
+    <!--
+      mvn test -Preference
+      Every group, against the local Conduit reference server on port 3000
+      (start it first, or use scripts/run-against-reference.sh, which does).
+    -->
+    <profile>
+      <id>reference</id>
+      <properties>
+        <realworld.base.url>http://localhost:3000/api</realworld.base.url>
+        <test.excluded.groups></test.excluded.groups>
+        <testng.suite.file>src/test/resources/testng-reference.xml</testng.suite.file>
+      </properties>
+    </profile>
+  </profiles>
+
   <build>
     <pluginManagement>
       <plugins>
@@ -85,16 +109,12 @@
           <version>${surefire.version}</version>
           <configuration>
             <!--
-              PARALLELISM IS DELIBERATELY OFF, in every module.
-
-              api.realworld.show keeps ONE global session: registering a user
-              replaces the current identity for every caller, so two tests
-              running at once will authenticate as each other. This is a
-              property of the target, not a limitation of the frameworks — all
-              three would parallelise happily against a self-hosted backend.
-
-              Verified: register A, register B, then GET /user with A's token
-              returns B. See docs/contract-findings.md, finding #1.
+              Sequential execution in every module. Against api.realworld.show
+              it is required: the sandbox keeps one global session, so two
+              tests running at once authenticate as each other (see
+              docs/contract-findings.md, finding #1). Against the reference
+              server it would be safe to parallelise; the suites are small
+              enough that it is not worth a second configuration.
             -->
             <forkCount>1</forkCount>
             <reuseForks>true</reuseForks>

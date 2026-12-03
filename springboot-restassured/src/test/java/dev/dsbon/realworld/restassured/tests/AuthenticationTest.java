@@ -109,6 +109,21 @@ class AuthenticationTest extends BaseApiTest {
   }
 
   @Test
+  @Tag("contract")
+  @DisplayName("an unknown email returns the same 401 as a wrong password")
+  void rejectsUnknownAccountIdentically() {
+    given()
+        .spec(anonymousSpec)
+        .body(TestData.login("no-such-account-" + System.nanoTime() + "@example.test", "x"))
+        .when()
+        .post("/users/login")
+        .then()
+        .statusCode(401)
+        .body("errors", hasKey("credentials"))
+        .body("errors", not(hasKey("email")));
+  }
+
+  @Test
   @Tag("smoke")
   @DisplayName("GET /user without a token returns 401")
   void rejectsAnonymousCurrentUser() {
@@ -167,5 +182,15 @@ class AuthenticationTest extends BaseApiTest {
         // clobber what it did not mention.
         .body("user.username", equalTo(user.username()))
         .body("user.email", equalTo(user.email()));
+
+    // Echoing the payload back proves nothing about storage. A second read does.
+    given()
+        .spec(authenticated(user.token()))
+        .when()
+        .get("/user")
+        .then()
+        .spec(okJson)
+        .body("user.bio", equalTo(bio))
+        .body("user.username", equalTo(user.username()));
   }
 }

@@ -97,7 +97,14 @@ class ArticlesTest extends BaseApiTest {
 
     var updated = response.as(ArticleResponse.class).article();
     assertThat(updated.description()).isEqualTo("updated description");
+    // The untouched fields must survive the partial update.
     assertThat(updated.title()).isEqualTo(title);
+    assertThat(updated.body()).isEqualTo("b");
+
+    // And the change is stored, not just echoed.
+    var reread = user.session().article(slug).as(ArticleResponse.class).article();
+    assertThat(reread.description()).isEqualTo("updated description");
+    assertThat(reread.body()).isEqualTo("b");
   }
 
   @Test
@@ -121,11 +128,19 @@ class ArticlesTest extends BaseApiTest {
     var user = registerFreshUser();
     String slug = createArticle(user.session(), TestData.articleTitle());
 
-    var favorited = user.session().favorite(slug).as(ArticleResponse.class).article();
+    ApiResponse favorite = user.session().favorite(slug);
+    assertThat(favorite.status()).as(favorite.describe()).isEqualTo(200);
+    var favorited = favorite.as(ArticleResponse.class).article();
     assertThat(favorited.favorited()).isTrue();
     assertThat(favorited.favoritesCount()).isEqualTo(1);
 
-    var unfavorited = user.session().unfavorite(slug).as(ArticleResponse.class).article();
+    var reread = user.session().article(slug).as(ArticleResponse.class).article();
+    assertThat(reread.favorited()).as("the favourite must be stored").isTrue();
+    assertThat(reread.favoritesCount()).isEqualTo(1);
+
+    ApiResponse unfavorite = user.session().unfavorite(slug);
+    assertThat(unfavorite.status()).as(unfavorite.describe()).isEqualTo(200);
+    var unfavorited = unfavorite.as(ArticleResponse.class).article();
     assertThat(unfavorited.favorited()).isFalse();
     assertThat(unfavorited.favoritesCount()).isZero();
   }
@@ -144,6 +159,30 @@ class ArticlesTest extends BaseApiTest {
   }
 
   @Test
+  @Tag("contract")
+  @DisplayName("limit and offset produce disjoint pages")
+  void paginatesArticles() {
+    // Two articles of our own guarantee the corpus can fill two pages, so the
+    // assertions always run instead of depending on the target's existing data.
+    var user = registerFreshUser();
+    createArticle(user.session(), TestData.articleTitle());
+    createArticle(user.session(), TestData.articleTitle());
+
+    var first =
+        anonymous.listArticles(Map.of("limit", "1", "offset", "0")).as(ArticlesResponse.class);
+    var second =
+        anonymous.listArticles(Map.of("limit", "1", "offset", "1")).as(ArticlesResponse.class);
+
+    assertThat(first.articles()).hasSize(1);
+    assertThat(second.articles()).hasSize(1);
+    // articlesCount is the total, not the page size.
+    assertThat(first.articlesCount()).isGreaterThanOrEqualTo(2);
+    assertThat(first.articles().getFirst().slug())
+        .as("offset=0 and offset=1 must not return the same article")
+        .isNotEqualTo(second.articles().getFirst().slug());
+  }
+
+  @Test
   @Tag("smoke")
   @DisplayName("the personal feed requires authentication")
   void feedRequiresAuthentication() {
@@ -159,10 +198,8 @@ class ArticlesTest extends BaseApiTest {
   }
 
   private String createArticle(RealWorldApi.Session session, String title) {
-    return session
-        .createArticle(NewArticleRequest.of(title, "d", "b", TestData.tags()))
-        .as(ArticleResponse.class)
-        .article()
-        .slug();
+    ApiResponse created = session.createArticle(NewArticleRequest.of(title, "d", "b", TestData.tags()));
+    assertThat(created.status()).as(created.describe()).isEqualTo(201);
+    return created.as(ArticleResponse.class).article().slug();
   }
 }

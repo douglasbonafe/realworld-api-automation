@@ -67,7 +67,7 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
           <suiteXmlFiles>
-            <suiteXmlFile>src/test/resources/testng.xml</suiteXmlFile>
+            <suiteXmlFile>${testng.suite.file}</suiteXmlFile>
           </suiteXmlFiles>
           <systemPropertyVariables>
             <realworld.base.url>${realworld.base.url}</realworld.base.url>
