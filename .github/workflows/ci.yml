@@ -45,11 +45,17 @@ jobs:
           cache: maven
 
       - name: Install Hurl ${{ env.HURL_VERSION }}
+        # The .deb depends on a libxml2 package the current runner image can't
+        # install, so run the official image behind a `hurl` shim on PATH.
         run: |
-          curl -fsSL -o hurl.deb \
-            "https://github.com/Orange-OpenSource/hurl/releases/download/${HURL_VERSION}/hurl_${HURL_VERSION}_amd64.deb"
-          sudo apt-get install -y ./hurl.deb
-          hurl --version
+          docker pull -q "ghcr.io/orange-opensource/hurl:${HURL_VERSION}"
+          mkdir -p "$HOME/bin"
+          printf '%s\n' '#!/usr/bin/env bash' \
+            "exec docker run --rm --network host -v \"\$GITHUB_WORKSPACE:\$GITHUB_WORKSPACE\" -w \"\$PWD\" ghcr.io/orange-opensource/hurl:${HURL_VERSION} \"\$@\"" \
+            > "$HOME/bin/hurl"
+          chmod +x "$HOME/bin/hurl"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          "$HOME/bin/hurl" --version
 
       - name: Build and start the reference server
         run: |
