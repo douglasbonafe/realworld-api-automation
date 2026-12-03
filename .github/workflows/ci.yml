@@ -1,14 +1,12 @@
 name: API tests
 
+# Demo project: to keep GitHub Actions spend down, CI does not run on every
+# push or pull request. It runs on the 1st and 16th of each month (about every
+# 15 days) and on demand from the Actions tab (workflow_dispatch).
 on:
-  push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
   schedule:
-    # 06:00 UTC daily. Mostly for the public-sandbox job: the sandbox is a
-    # third-party service that can change with no commit here.
-    - cron: "0 6 * * *"
+    - cron: "48 6 1,16 * *"
+  workflow_dispatch:
 
 permissions:
   contents: read

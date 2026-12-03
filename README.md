@@ -1,5 +1,7 @@
 # RealWorld API Automation
 
+> **Demo project, demo pipeline.** This repository is a portfolio demo, so its CI is a demo too. To save GitHub Actions minutes it does not run on every push or pull request: it runs on a schedule, on the 1st and 16th of each month (about every 15 days), and on demand from the Actions tab. To use it as a real gate, add `push` and `pull_request` triggers back to the workflow. GitHub pauses scheduled workflows after 60 days without repository activity; re-enable them from the Actions tab.
+
 One API test suite for the [RealWorld](https://github.com/gothinkster/realworld) "Conduit" API (a Medium clone: users, articles, comments, favourites, follows, tags), written three times in Java:
 
 | Module | Stack |
@@ -20,7 +22,7 @@ The obvious target, the public sandbox at `https://api.realworld.show/api`, is a
 
 So CI starts `conduit-reference-server` locally instead. To make sure the suites are not passing against a server shaped to fit them, CI first runs the **upstream RealWorld Hurl suite** (pinned to a commit of `gothinkster/realworld`) against the reference server. That suite was written by the RealWorld project, not by this repository.
 
-The sandbox is still useful as a second opinion, so a nightly CI job runs against it as an informational, non-blocking job. Its divergences from the spec are written up in [docs/contract-findings.md](docs/contract-findings.md).
+The sandbox is still useful as a second opinion, so a CI job runs against it as an informational, non-blocking job. Its divergences from the spec are written up in [docs/contract-findings.md](docs/contract-findings.md).
 
 ## What the tests check
 
@@ -75,12 +77,12 @@ curl -s http://127.0.0.1:3000/api/articles | head -c 300
 
 ## CI
 
-`.github/workflows/ci.yml`, on every push to `main` and every pull request:
+`.github/workflows/ci.yml`, on the 1st and 16th of each month and on demand:
 
 1. **conformance**: build and start the reference server, run the pinned upstream Hurl suite against it.
 2. **suites**: a matrix over the three modules, each job running `scripts/run-against-reference.sh <module>` against its own fresh server. `fail-fast: false`, so one stack failing does not hide the result of the others.
 
-A third job, **public-sandbox**, runs only on the nightly schedule or by hand, with `continue-on-error: true`. It runs the default groups (expected to pass) and then `contract-gaps` (expected to fail until the sandbox changes).
+A third job, **public-sandbox**, runs on every scheduled or manual run, with `continue-on-error: true`. It runs the default groups (expected to pass) and then `contract-gaps` (expected to fail until the sandbox changes).
 
 No secrets are needed.
 
