@@ -3,7 +3,7 @@
 # ---------------------------------------------------------------------------
 # Override without touching this file, in the usual Spring precedence order:
 #
-#   mvn test -Drealworld.base-url=http://localhost:8000/api
+#   mvn test -Drealworld.base.url=http://localhost:8000/api
 #   REALWORLD_BASEURL=http://localhost:8000/api mvn test
 #   @TestPropertySource(properties = "realworld.base-url=...")   # per test class
 #

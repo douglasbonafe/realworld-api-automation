@@ -10,8 +10,9 @@
   authenticate as each other. Verified: register A, register B, then GET /user
   with A's token returns B. See docs/contract-findings.md, finding #1.
 
-  Run the excluded group deliberately with:
-    mvn test -Dgroups=contract-gaps
+  This is the suite for the public sandbox. Against the local reference
+  server use testng-reference.xml (selected by `mvn test -Preference`), which
+  runs every group.
 -->
 <suite name="RealWorld API — TestNG + java.net.http" verbose="1" preserve-order="true">
 

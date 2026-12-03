@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
+
+<!--
+  Every group, for a spec-compliant backend: the local Conduit reference
+  server in CI, or any self-hosted RealWorld implementation.
+
+    mvn test -Preference                      # selects this file
+    scripts/run-against-reference.sh         # starts the server, then the above
+
+  `contract-gaps` and `multi-user` are excluded from testng.xml only because
+  the public sandbox cannot pass them. Here they are ordinary, blocking tests.
+-->
+<suite name="RealWorld API — TestNG + java.net.http (reference backend)" verbose="1" preserve-order="true">
+
+  <test name="Full contract">
+    <groups>
+      <run>
+        <include name="smoke"/>
+        <include name="contract"/>
+        <include name="contract-gaps"/>
+        <include name="multi-user"/>
+      </run>
+    </groups>
+
+    <classes>
+      <class name="dev.dsbon.realworld.api.tests.AuthenticationTest"/>
+      <class name="dev.dsbon.realworld.api.tests.ArticlesTest"/>
+      <class name="dev.dsbon.realworld.api.tests.CommentsAndTagsTest"/>
+      <class name="dev.dsbon.realworld.api.tests.ContractGapsTest"/>
+    </classes>
+  </test>
+</suite>

@@ -46,6 +46,11 @@ public final class TestData {
     return List.of("qa", "automation");
   }
 
+  /** A tag no other article uses, for asserting on the tag catalogue. */
+  public static String uniqueTag() {
+    return "tag-" + unique();
+  }
+
   public static Map<String, Object> newArticle(String title) {
     return Map.of(
         "article",

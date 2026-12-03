@@ -22,6 +22,8 @@ This page is the reason the repository exists. A suite that only proves an API w
 | 8 | OpenAPI `servers.url` double-prefixes `/api` | Low | Base URL is corrected in config |
 | 9 | Token is not a JWT despite the security scheme saying so | Low | Documented |
 | 10 | Comment `id` is a number, not a string | Low | Pinned by the DTO and JSON Schema |
+| 11 | `GET /tags` never includes the tags of new articles | Medium | `contract-gaps` |
+| 12 | Following another user is not observable | High | `contract-gaps` + `multi-user` |
 
 ---
 
@@ -49,12 +51,12 @@ Both registrations return the *same* token, and that token resolves to whoever r
 
 **What the suite does about it:**
 
-- **Parallel execution is off everywhere** — `<forkCount>1</forkCount>` in the parent pom, `preserve-order="true"` with no `parallel` attribute in `testng.xml`, and `max-parallel: 1` in CI. Two tests running at once would authenticate as each other.
+- **Parallel execution is off within a module**: `<forkCount>1</forkCount>` in the parent pom, `preserve-order="true"` with no `parallel` attribute in the TestNG suite files. Two tests running at once would authenticate as each other.
 - Any test needing its own identity **registers at the start of its own method** and completes its work before another test registers.
 - Scenarios needing two simultaneous users are tagged `multi-user` and excluded.
-- CI runs the three modules **sequentially** rather than in parallel, for the same reason.
+- CI does not run against the sandbox on pushes or pull requests at all. It starts the local reference server instead, one per job, and only an informational nightly job calls the sandbox, one module at a time.
 
-Against a self-hosted RealWorld backend none of this applies. That is why every module takes `realworld.base-url` as configuration, and why the excluded groups exist rather than the tests being deleted.
+Against a spec-compliant backend none of this applies, which is why every module takes `realworld.base.url` as configuration and why the excluded groups exist rather than the tests being deleted.
 
 This finding also explains several others: findings 2, 3 and 6 are all downstream of the server resolving everything against a single current session.
 
@@ -121,7 +123,7 @@ An unfiltered `GET /articles?limit=3` works and returns real data, so this is sp
 
 Worth noting *why* this matters more than it looks: the endpoint returns `200`, not `400`. A client cannot tell "no results" from "this filter is ignored", so a UI built on it silently shows an empty list forever.
 
-**In the suite:** `ContractGapsTest.authorFilterShouldReturnResults`.
+**In the suite:** `ContractGapsTest.authorFilterShouldPageThroughTheAuthorsArticles` creates two articles, then asserts the author filter returns exactly those two, newest first, and that `offset=1` returns only the older one.
 
 ---
 
@@ -131,7 +133,7 @@ A caller can update or delete an article they did not write, and delete a commen
 
 This one carries a caveat that has to be stated plainly: **it cannot be proven on the public sandbox**, because finding #1 means the "other" user *is* the current user by the time the second request goes out. What is observable is that no `403` ever appears; what is not observable here is whether a spec-compliant deployment would produce one.
 
-**In the suite:** `ContractGapsTest.ownershipShouldBeEnforced`, tagged both `contract-gaps` and `multi-user`, with the limitation written into the assertion message. Meaningful only against a self-hosted backend.
+**In the suite:** `ContractGapsTest.ownershipShouldBeEnforced`, tagged both `contract-gaps` and `multi-user`, with the limitation written into the assertion message. It asserts `403`, an `errors.article` entry, and that the author's article is unchanged afterwards. It passes against the reference server, which does enforce ownership.
 
 ---
 
@@ -197,6 +199,24 @@ Several RealWorld backend implementations return a string here, and the referenc
 
 ---
 
+## 11. `GET /tags` never includes the tags of new articles
+
+**Contract:** the RealWorld spec describes `GET /tags` as the list of tags in use, and the upstream Hurl suite checks that a freshly created article's tag appears in it.
+
+**Actual:** the sandbox returns the same fixed list whatever is created. An article created with a unique tag is readable with that tag, but the tag never appears in `GET /tags`.
+
+**In the suite:** `ContractGapsTest.tagsShouldIncludeTagsInUse`. The default `CommentsAndTagsTest` only checks that the catalogue is public and well formed.
+
+---
+
+## 12. Following another user is not observable
+
+Following needs two identities alive at once. Because of finding 1, by the time the follower is registered the author is no longer the session's user; when the test was written the sandbox answered `POST /profiles/{author}/follow` with `404`. Like finding 6, this is a consequence of the global session rather than proof that following is unimplemented. The test is in the `multi-user` group, so it is not part of the sandbox re-check below.
+
+**In the suite:** `ContractGapsTest.followingShouldWork` asserts the follow returns `following: true` and that the follower's feed then contains exactly the author's new article. It passes against the reference server.
+
+---
+
 ## What is *not* broken
 
 Worth stating, because a findings page that lists only problems gives a misleading picture. These all behave exactly as documented:
@@ -205,10 +225,16 @@ Worth stating, because a findings page that lists only problems gives a misleadi
 - Article create / read / update / delete, and the slug derivation
 - Favourite and unfavourite, with the counter moving correctly in both directions
 - Comment create / list / delete
-- `GET /tags`
+- `GET /tags` being public and returning a list of non-blank strings (its *contents* are finding 11)
 - `GET /articles/feed` correctly requiring a token
 - The error envelope: `{"errors": {"field": ["message"]}}` at `401`, `404` and `422` alike — genuinely consistent, which is rarer than it should be
 - HTTP status codes on the happy paths: `201` on create, `200` on update, `204` on delete
+
+---
+
+## Last re-checked
+
+2026-12-03, with the `contract-gaps` suite file against `https://api.realworld.show/api`. All five tests that can run there (the two `multi-user` ones are excluded) still failed: anonymous article read 404, anonymous comments read 404, duplicate username 201, author filter returned `[]`, and `GET /tags` did not contain a freshly used tag. The TestNG module's default run (22 tests, smoke and contract) passed against the sandbox the same day.
 
 ---
 
@@ -229,8 +255,9 @@ curl -s -o /dev/null -w 'double prefix -> %{http_code}\n' $BASE/api/tags
 curl -s -o /dev/null -w 'correct      -> %{http_code}\n' $BASE/tags
 ```
 
-Or run the excluded group, which encodes all of it as assertions:
+Or run the excluded group against the sandbox, which encodes all of it as assertions. Use the dedicated suite file: `-Dgroups=contract-gaps` alone runs zero tests on the TestNG module and still reports success.
 
 ```bash
-mvn test -Dgroups=contract-gaps -pl testng-java-httpclient
+mvn test -pl testng-java-httpclient -Drealworld.base.url=https://api.realworld.show/api \
+  -Dtestng.suite.file=src/test/resources/testng-contract-gaps.xml -DfailIfNoTests=true
 ```

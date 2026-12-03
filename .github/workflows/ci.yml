@@ -6,103 +6,141 @@ on:
   pull_request:
   workflow_dispatch:
   schedule:
-    # 06:00 UTC daily. The target is a third-party service, so a nightly run is
-    # what tells us the API changed — a repository with no commits would
-    # otherwise go silent while its contract quietly drifted.
+    # 06:00 UTC daily. Mostly for the public-sandbox job: the sandbox is a
+    # third-party service that can change with no commit here.
     - cron: "0 6 * * *"
 
+permissions:
+  contents: read
+
+# The upstream RealWorld spec, pinned. Bump deliberately, never implicitly:
+# a moving spec would make a red build mean "upstream changed" as often as
+# "we broke something".
 env:
-  REALWORLD_BASE_URL: https://api.realworld.show/api
+  REALWORLD_SPEC_REF: 4248dbe042138a357578c15a655a38c12abba353
+  HURL_VERSION: 8.1.0
 
 jobs:
-  reachable:
-    name: Target reachable
+  # The local reference server must itself honour the RealWorld spec, or the
+  # suites below would be passing against a server shaped to fit them. This
+  # job checks it against the upstream Hurl suite, which this repository did
+  # not write.
+  conformance:
+    name: Reference server vs upstream RealWorld spec
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Check the API answers before spending a build on it
-        run: |
-          # GET /tags is one of the few genuinely public endpoints on this
-          # deployment, which makes it the right connectivity probe. Failing
-          # here produces "the sandbox is down", not forty confusing red tests.
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$REALWORLD_BASE_URL/tags")
-          echo "GET $REALWORLD_BASE_URL/tags -> $code"
-          test "$code" = "200"
+      - uses: actions/checkout@v7
 
-  build:
-    name: ${{ matrix.module }}
+      - uses: actions/checkout@v7
+        with:
+          repository: gothinkster/realworld
+          ref: ${{ env.REALWORLD_SPEC_REF }}
+          path: upstream-realworld
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      - name: Install Hurl ${{ env.HURL_VERSION }}
+        # The .deb depends on a libxml2 package the current runner image can't
+        # install, so run the official image behind a `hurl` shim on PATH.
+        run: |
+          docker pull -q "ghcr.io/orange-opensource/hurl:${HURL_VERSION}"
+          mkdir -p "$HOME/bin"
+          printf '%s\n' '#!/usr/bin/env bash' \
+            "exec docker run --rm --network host -v \"\$GITHUB_WORKSPACE:\$GITHUB_WORKSPACE\" -w \"\$PWD\" ghcr.io/orange-opensource/hurl:${HURL_VERSION} \"\$@\"" \
+            > "$HOME/bin/hurl"
+          chmod +x "$HOME/bin/hurl"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          "$HOME/bin/hurl" --version
+
+      - name: Build and start the reference server
+        run: |
+          mvn -B -q -pl conduit-reference-server -am package -DskipTests
+          java -jar conduit-reference-server/target/conduit-reference-server.jar --port 3000 \
+            > server.log 2>&1 &
+          for _ in $(seq 1 50); do curl -fsS -o /dev/null http://127.0.0.1:3000/api/tags && break; sleep 0.2; done
+          curl -fsS http://127.0.0.1:3000/api/tags
+
+      - name: Run the upstream Hurl suite
+        run: |
+          HOST=http://127.0.0.1:3000 bash upstream-realworld/specs/api/run-api-tests-hurl.sh
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: conformance-server-log
+          path: server.log
+          retention-days: 7
+
+  # Each module gets its own fresh server, so the three run in parallel and
+  # none can see another's data. Every group runs, including contract-gaps and
+  # multi-user, and every test is blocking.
+  suites:
+    name: ${{ matrix.module }} vs reference server
     runs-on: ubuntu-latest
-    needs: [reachable]
     timeout-minutes: 20
     strategy:
-      # Never fail-fast: three independent implementations of the same
-      # scenarios, and knowing that two passed while one failed is the single
-      # most useful signal this repository produces.
+      # Knowing that two stacks passed while one failed is the signal this
+      # repository exists to produce, so never cancel the others.
       fail-fast: false
-      # Not `matrix` parallelism across modules by accident — see below.
-      max-parallel: 1
       matrix:
         module:
           - testng-java-httpclient
           - springboot-junit-restclient
           - springboot-restassured
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "25"
           cache: maven
 
-      # max-parallel: 1 above, and no parallelism inside any module.
-      #
-      # api.realworld.show keeps ONE global session: registering a user replaces
-      # the current identity for every caller, including other CI jobs hitting
-      # the same host at the same time. Two modules running concurrently would
-      # authenticate as each other's users.
-      #
-      # Verified: register A, register B, then GET /user with A's token returns
-      # B. See docs/contract-findings.md, finding #1. Against a self-hosted
-      # backend this whole constraint disappears.
-      - name: Run ${{ matrix.module }}
-        run: mvn -B -pl ${{ matrix.module }} -am test -Drealworld.base.url=$REALWORLD_BASE_URL
+      - name: Run ${{ matrix.module }} against a fresh reference server
+        run: scripts/run-against-reference.sh ${{ matrix.module }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: reports-${{ matrix.module }}
           path: |
             ${{ matrix.module }}/target/surefire-reports
-            ${{ matrix.module }}/test-output
+            conduit-reference-server/target/server.log
           retention-days: 7
 
-  contract-gaps:
-    name: Known contract gaps (informational)
+  # The public sandbox, informational only: nightly and on demand, never on a
+  # push or pull request, and never able to fail the workflow. Its job is to
+  # notice when the third-party service changes, not to gate this repository
+  # on someone else's uptime.
+  public-sandbox:
+    name: Public sandbox (informational)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    needs: [build]
-    # Never blocks a merge. This job exists to answer one question: has the
-    # upstream service fixed anything? A green run here means a gap closed and
-    # the test should be promoted out of the excluded group.
     continue-on-error: true
+    timeout-minutes: 20
+    env:
+      SANDBOX_URL: https://api.realworld.show/api
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "25"
           cache: maven
-      # A dedicated suite file, NOT -Dgroups=contract-gaps.
-      #
-      # Surefire intersects its `groups` parameter with the rules already in
-      # testng.xml, which excludes this group. The intersection is empty, so
-      # TestNG runs nothing and reports BUILD SUCCESS — a green job that checked
-      # zero tests, which reads as "the gaps are closed" when nothing ran.
-      # The first CI run on this repository did exactly that.
-      #
-      # failIfNoTests makes that failure mode impossible to repeat.
-      - name: Run the excluded group
+      - name: Default groups (expected to pass)
+        # Sequential, one module at a time: the sandbox keeps one global
+        # session, so concurrent callers authenticate as each other.
         run: |
-          mvn -B -pl testng-java-httpclient -am test \
-            -Dsurefire.suiteXmlFiles=src/test/resources/testng-contract-gaps.xml \
-            -DfailIfNoTests=true \
-            -Drealworld.base.url=$REALWORLD_BASE_URL
+          curl -fsS -o /dev/null --max-time 20 "$SANDBOX_URL/tags"
+          mvn -B test -Drealworld.base.url="$SANDBOX_URL"
+      - name: Known gaps (expected to fail until upstream fixes them)
+        if: always()
+        run: |
+          mvn -B -pl testng-java-httpclient test \
+            -Dtestng.suite.file=src/test/resources/testng-contract-gaps.xml \
+            -DfailIfNoTests=true -Drealworld.base.url="$SANDBOX_URL"

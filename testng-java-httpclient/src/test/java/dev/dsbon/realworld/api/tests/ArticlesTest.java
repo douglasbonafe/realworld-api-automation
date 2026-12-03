@@ -100,6 +100,11 @@ public class ArticlesTest extends BaseApiTest {
     // The untouched fields must survive the partial update.
     assertThat(updated.title()).isEqualTo(title);
     assertThat(updated.body()).isEqualTo("b");
+
+    // And the change is stored, not just echoed.
+    var reread = user.client().article(slug).as(ArticleResponse.class).article();
+    assertThat(reread.description()).isEqualTo("updated description");
+    assertThat(reread.body()).isEqualTo("b");
   }
 
   @Test(groups = "smoke", description = "Deleting an article returns 204 and the article is gone")
@@ -137,6 +142,10 @@ public class ArticlesTest extends BaseApiTest {
     assertThat(afterFavorite.favorited()).isTrue();
     assertThat(afterFavorite.favoritesCount()).isEqualTo(1);
 
+    var reread = user.client().article(slug).as(ArticleResponse.class).article();
+    assertThat(reread.favorited()).as("the favourite must be stored").isTrue();
+    assertThat(reread.favoritesCount()).isEqualTo(1);
+
     ApiResponse unfavorited = user.client().unfavorite(slug);
     assertThat(unfavorited.status()).as(unfavorited.describe()).isEqualTo(200);
     var afterUnfavorite = unfavorited.as(ArticleResponse.class).article();
@@ -157,19 +166,25 @@ public class ArticlesTest extends BaseApiTest {
 
   @Test(groups = "contract", description = "limit and offset produce disjoint pages")
   public void paginatesArticles() {
+    // Two articles of our own guarantee the corpus can fill two pages, so the
+    // assertions below always run instead of depending on whatever data the
+    // target happens to hold.
+    var user = registerFreshUser();
+    for (int i = 0; i < 2; i++) {
+      user.client()
+          .createArticle(NewArticleRequest.of(TestData.articleTitle(), "d", "b", TestData.tags()));
+    }
+
     var first = anonymous.listArticles(Map.of("limit", "1", "offset", "0")).as(ArticlesResponse.class);
     var second = anonymous.listArticles(Map.of("limit", "1", "offset", "1")).as(ArticlesResponse.class);
 
-    // Only meaningful once the corpus holds at least two articles. Skipping the
-    // assertion rather than failing keeps the test honest against a freshly
-    // reset backend instead of encoding an assumption about seed data.
-    if (first.articlesCount() != null && first.articlesCount() >= 2) {
-      assertThat(first.articles()).hasSize(1);
-      assertThat(second.articles()).hasSize(1);
-      assertThat(first.articles().getFirst().slug())
-          .as("offset=0 and offset=1 must not return the same article")
-          .isNotEqualTo(second.articles().getFirst().slug());
-    }
+    assertThat(first.articles()).hasSize(1);
+    assertThat(second.articles()).hasSize(1);
+    // articlesCount is the total, not the page size.
+    assertThat(first.articlesCount()).isGreaterThanOrEqualTo(2);
+    assertThat(first.articles().getFirst().slug())
+        .as("offset=0 and offset=1 must not return the same article")
+        .isNotEqualTo(second.articles().getFirst().slug());
   }
 
   @Test(groups = "smoke", description = "The personal feed requires authentication")

@@ -1,34 +1,31 @@
 # Plain Java vs Spring RestClient vs REST Assured
 
-Written after implementing the same twenty-odd scenarios three times against the same live API. Where the modules differ, the difference is the stack — the scenarios, assertions, test data strategy and target are identical by construction.
+Written after implementing the same 29 tests three times against the same API. Where the modules differ, the difference is the stack — the scenarios, assertions, test data strategy and target are identical by construction.
 
 ---
 
 ## The one-paragraph version
 
-**REST Assured** is the right default for a suite whose only job is testing APIs: the smallest amount of infrastructure to write, the best failure output for free, and JSON Schema validation nothing else here can match. **Spring Boot + RestClient** wins when the client is also production code — you get typed configuration, dependency injection and one HTTP client shared between the app and its tests. **Plain `java.net.http`** is a genuinely reasonable choice that gets dismissed too fast: four dependencies, no magic, nothing between you and the wire, and it will still be compiling unchanged in ten years.
+**REST Assured** is the right default for a suite whose only job is testing APIs: the smallest amount of infrastructure to write, the best failure output for free, and JSON Schema validation nothing else here can match. **Spring Boot + RestClient** wins when the client is also production code — you get typed configuration, dependency injection and one HTTP client shared between the app and its tests. **Plain `java.net.http`** is a genuinely reasonable choice that gets dismissed too fast: five dependencies, no magic, nothing between you and the wire.
 
 ---
 
 ## Measured
 
-Lines excluding comments and blank lines, for the same scenarios:
+Lines excluding comments and blank lines, for the same 29 tests (counted after the December 2026 changes that made the three modules equivalent):
 
 | | Test classes | Client + support | Total |
 |---|---:|---:|---:|
-| Plain Java + TestNG | 412 | 387 | **799** |
-| Spring + JUnit + RestClient | 393 | 371 | **764** |
-| Spring + REST Assured | 527 | **155** | **682** |
+| Plain Java + TestNG | 453 | 390 | **843** |
+| Spring + JUnit + RestClient | 492 | 374 | **866** |
+| Spring + REST Assured | 678 | **158** | **836** |
 
-The shape of that table is the whole finding, and it is not what people expect.
-
-REST Assured has the **longest test classes** — a fluent `given/when/then` chain spreads across more lines than a method call plus an AssertJ assertion — and by far the **smallest infrastructure**: no client to write, no DTOs, no response wrapper, no lazy-deserialization helper. 155 lines against ~380. Net, it still wins on total.
-
-The two typed modules land within 5% of each other. Spring's saving is real but modest: it removes hand-rolled configuration reading and the `HttpClient` wiring, and replaces it with annotations.
+REST Assured has the **longest test classes**, because a fluent `given/when/then` chain spreads across more lines than a method call plus an AssertJ assertion, and by far the **smallest infrastructure**: no client, no DTOs, no response wrapper. The totals end up within 4% of each other, so line count is not a reason to pick any of the three.
 
 **Counted with:**
 ```bash
 find <module>/src -name "*.java" | xargs cat | grep -vE '^\s*($|//|/\*|\*|\*/)' | wc -l
+# test classes only: restrict find to -path '*tests/*'
 ```
 
 ---
@@ -146,12 +143,16 @@ Barely a factor at this scale, but the differences that showed up:
 **TestNG's groups are the more expressive model.** `@Test(groups = {"contract-gaps", "multi-user"})` plus include/exclude rules in `testng.xml` gives a declarative, versioned suite definition. JUnit's `@Tag` plus Surefire's `<excludedGroups>` reaches the same place, but the configuration is split between the test source and the build file, and running an excluded group means clearing the exclusion *and* setting the inclusion:
 
 ```bash
-# TestNG
-mvn test -Dgroups=contract-gaps
+# TestNG: a separate suite file. -Dgroups=contract-gaps alone is intersected
+# with testng.xml's exclusions, runs zero tests, and reports success.
+mvn test -pl testng-java-httpclient -DfailIfNoTests=true \
+  -Dtestng.suite.file=src/test/resources/testng-contract-gaps.xml
 
 # JUnit
-mvn test -Dtest.excluded.groups= -Dgroups=contract-gaps
+mvn test -pl springboot-restassured -Dtest.excluded.groups= -Dgroups=contract-gaps
 ```
+
+The TestNG side of that is the weaker one in practice: its expressive model came with a silent zero-test failure mode.
 
 **JUnit's ecosystem is where the momentum is.** Spring Boot's test support is JUnit-first, `@Nested` has no clean TestNG equivalent, and the extension model is better documented. For a Spring module, JUnit is the path of least resistance by a wide margin.
 
@@ -165,7 +166,7 @@ mvn test -Dtest.excluded.groups= -Dgroups=contract-gaps
 |---|---|---|---|
 | Direct dependencies | 4 | Spring Boot + JUnit | Spring Boot + REST Assured |
 | Transitive footprint | tiny | large | large (+ Groovy) |
-| Startup cost | none | ~2s context, cached | ~2s context, cached |
+| Startup cost | none | Spring context, started once per run | Spring context, started once per run |
 | Type-safe payloads | ✅ | ✅ | ❌ (maps) |
 | Type-safe assertions | ✅ | ✅ | ❌ (GPath strings) |
 | Typed configuration | manual | ✅ | ✅ |
@@ -185,6 +186,6 @@ mvn test -Dtest.excluded.groups= -Dgroups=contract-gaps
 
 **Spring Boot + RestClient** if the API client is production code you also own, or if the team already runs on Spring and typed configuration and DI are the ambient way things are done. The suite then tests the real client rather than a test-only replica.
 
-**Plain `java.net.http` + TestNG** if dependencies are a cost you actually pay — a library, an air-gapped build, a security review that counts transitive artifacts — or if you want a suite with genuinely nothing to learn. Four dependencies, no magic, and every line of request-building visible.
+**Plain `java.net.http` + TestNG** if dependencies are a cost you actually pay — a library, an air-gapped build, a security review that counts transitive artifacts — or if you want a suite with genuinely nothing to learn. Five dependencies, no magic, and every line of request-building visible.
 
 **What does not vary:** all three produced clear, maintainable, non-flaky tests. The framework matters much less than the four things this repository holds constant — deterministic test data, a client that treats status codes as data, lazy deserialization, and failure messages that carry the response body. Get those right and any of these stacks will serve you; get them wrong and none of them will save you.

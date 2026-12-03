@@ -1,0 +1,77 @@
+{
+  "_comment": "Demo content for a fresh Conduit instance. Loaded with --seed. No test depends on it: every test creates its own data, and the seed exists so the suites run against an instance that already holds other people's articles, as a real one would.",
+  "users": [
+    {
+      "username": "marta_ops",
+      "email": "marta@conduit.test",
+      "password": "seed-password-1",
+      "bio": "Site reliability engineer. Writes about incidents nobody wants to repeat.",
+      "image": null
+    },
+    {
+      "username": "joao_backend",
+      "email": "joao@conduit.test",
+      "password": "seed-password-2",
+      "bio": "Backend developer, payments and ledgers.",
+      "image": null
+    },
+    {
+      "username": "lena_qa",
+      "email": "lena@conduit.test",
+      "password": "seed-password-3",
+      "bio": null,
+      "image": null
+    }
+  ],
+  "follows": [
+    { "follower": "lena_qa", "followed": "marta_ops" },
+    { "follower": "joao_backend", "followed": "marta_ops" }
+  ],
+  "articles": [
+    {
+      "author": "marta_ops",
+      "title": "What our last outage taught us about retries",
+      "description": "Exponential backoff is not optional",
+      "body": "Three services retried in lockstep and turned a thirty-second blip into a forty-minute outage. This post walks through the timeline and the jitter we added afterwards.",
+      "tagList": ["sre", "postmortem", "resilience"]
+    },
+    {
+      "author": "joao_backend",
+      "title": "Idempotency keys for payment endpoints",
+      "description": "How we stopped charging customers twice",
+      "body": "A client timeout is not a failed payment. Storing the idempotency key with the response lets a retry return the original result instead of creating a second charge.",
+      "tagList": ["payments", "api-design"]
+    },
+    {
+      "author": "lena_qa",
+      "title": "Testing the delete, not just the 204",
+      "description": "A successful status code proves less than you think",
+      "body": "Every delete test in our suite now reads the resource back afterwards. It found two endpoints that answered 204 and kept the row.",
+      "tagList": ["testing", "api-design"]
+    },
+    {
+      "author": "marta_ops",
+      "title": "Runbooks people actually open",
+      "description": "Short, linked from the alert, owned by a team",
+      "body": "A runbook that lives in a wiki nobody can find at 3am is documentation, not a runbook. Ours are linked from the alert itself and reviewed after every page.",
+      "tagList": ["sre", "on-call"]
+    }
+  ],
+  "favorites": [
+    { "user": "lena_qa", "article": "What our last outage taught us about retries" },
+    { "user": "joao_backend", "article": "What our last outage taught us about retries" },
+    { "user": "marta_ops", "article": "Testing the delete, not just the 204" }
+  ],
+  "comments": [
+    {
+      "author": "joao_backend",
+      "article": "What our last outage taught us about retries",
+      "body": "We hit the same thing with our ledger consumers. Full jitter fixed it."
+    },
+    {
+      "author": "marta_ops",
+      "article": "Testing the delete, not just the 204",
+      "body": "Stealing this for our checklist."
+    }
+  ]
+}
